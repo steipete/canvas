@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -34,9 +35,9 @@ func TestStartCommand_AlreadyRunning_DoesNotSpawn(t *testing.T) {
 
 	oldSpawn := spawnDaemon
 	t.Cleanup(func() { spawnDaemon = oldSpawn })
-	spawnDaemon = func(bin string, args []string, logFile *os.File) error {
+	spawnDaemon = func(bin string, args []string, logFile *os.File) (*exec.Cmd, error) {
 		t.Fatalf("spawnDaemon should not be called when already running")
-		return nil
+		return nil, nil
 	}
 
 	flags := &rootFlags{jsonOutput: false}
@@ -97,9 +98,9 @@ func TestStartCommand_Restart_StopsAndSpawns(t *testing.T) {
 
 	oldSpawn := spawnDaemon
 	t.Cleanup(func() { spawnDaemon = oldSpawn })
-	spawnDaemon = func(bin string, args []string, logFile *os.File) error {
+	spawnDaemon = func(bin string, args []string, logFile *os.File) (*exec.Cmd, error) {
 		// Simulate the daemon writing its session file after "starting".
-		return state.Save(stateDir, state.Session{PID: 2, SocketPath: newSocket, Token: "token456"})
+		return nil, state.Save(stateDir, state.Session{PID: 2, SocketPath: newSocket, Token: "token456"})
 	}
 
 	flags := &rootFlags{jsonOutput: false}

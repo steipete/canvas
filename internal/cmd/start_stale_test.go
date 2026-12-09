@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
@@ -60,9 +61,9 @@ func TestStartCommand_StaleSession_StartsInsteadOfReportingZero(t *testing.T) {
 	spawned := false
 	oldSpawn := spawnDaemon
 	t.Cleanup(func() { spawnDaemon = oldSpawn })
-	spawnDaemon = func(bin string, args []string, logFile *os.File) error {
+	spawnDaemon = func(bin string, args []string, logFile *os.File) (*exec.Cmd, error) {
 		spawned = true
-		return state.Save(stateDir, state.Session{PID: 2, SocketPath: newSocket, Token: "token456"})
+		return nil, state.Save(stateDir, state.Session{PID: 2, SocketPath: newSocket, Token: "token456"})
 	}
 
 	cmd := newStartCmd(&rootFlags{})
@@ -119,9 +120,9 @@ func TestStartCommand_StaleSession_JSONStarts(t *testing.T) {
 	spawned := false
 	oldSpawn := spawnDaemon
 	t.Cleanup(func() { spawnDaemon = oldSpawn })
-	spawnDaemon = func(bin string, args []string, logFile *os.File) error {
+	spawnDaemon = func(bin string, args []string, logFile *os.File) (*exec.Cmd, error) {
 		spawned = true
-		return state.Save(stateDir, state.Session{PID: 2, SocketPath: newSocket, Token: "token456"})
+		return nil, state.Save(stateDir, state.Session{PID: 2, SocketPath: newSocket, Token: "token456"})
 	}
 
 	cmd := newStartCmd(&rootFlags{jsonOutput: true})
@@ -204,9 +205,9 @@ func TestStartCommand_StatusTimeout_KeepsSession(t *testing.T) {
 	spawned := false
 	oldSpawn := spawnDaemon
 	t.Cleanup(func() { spawnDaemon = oldSpawn })
-	spawnDaemon = func(bin string, args []string, logFile *os.File) error {
+	spawnDaemon = func(bin string, args []string, logFile *os.File) (*exec.Cmd, error) {
 		spawned = true
-		return errors.New("spawnDaemon should not be called when status times out")
+		return nil, errors.New("spawnDaemon should not be called when status times out")
 	}
 
 	cmd := newStartCmd(&rootFlags{})
