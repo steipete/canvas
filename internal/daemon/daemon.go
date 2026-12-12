@@ -119,11 +119,15 @@ func Run(cfg Config) error {
 	var stopOnce sync.Once
 
 	rpch.Mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
-		loc, _ := controller.Location(r.Context())
-		title, _ := controller.Title(r.Context())
+		// Location, Title, and Alive do not take the page-action gate.
+		// One shared deadline keeps the three reads inside the CLI's 2s status timeout.
+		readCtx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+		defer cancel()
+		loc, _ := controller.Location(readCtx)
+		title, _ := controller.Title(readCtx)
 		out := rpc.StatusResponse{
 			Running:       true,
-			BrowserAlive:  controller.Alive(r.Context()),
+			BrowserAlive:  controller.Alive(readCtx),
 			PID:           os.Getpid(),
 			Dir:           cfg.ServeDir,
 			HTTPAddr:      "127.0.0.1",

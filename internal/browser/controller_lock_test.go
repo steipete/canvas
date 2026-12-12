@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -134,4 +135,77 @@ func TestQueuedRequestCanBeCanceled(t *testing.T) {
 	}
 	cancel()
 	<-firstDone
+}
+
+func TestStatusReadsWhilePageActionHoldsGate(t *testing.T) {
+	tabCtx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	holding := make(chan struct{})
+	controller := &Controller{
+		tabCtx:    tabCtx,
+		cancelAll: cancel,
+		runCDP: func(ctx context.Context, _ ...chromedp.Action) error {
+			select {
+			case <-holding:
+				return nil
+			default:
+				close(holding)
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	}
+
+	waitDone := make(chan struct{})
+	go func() {
+		_ = controller.Wait(context.Background(), "#slow", "visible", time.Minute)
+		close(waitDone)
+	}()
+
+	select {
+	case <-holding:
+	case <-time.After(time.Second):
+		t.Fatal("page action did not start")
+	}
+
+	// Same reads as the daemon /status handler.
+	statusDone := make(chan error, 1)
+	go func() {
+		if _, err := controller.Location(context.Background()); err != nil {
+			statusDone <- err
+			return
+		}
+		if _, err := controller.Title(context.Background()); err != nil {
+			statusDone <- err
+			return
+		}
+		if !controller.Alive(context.Background()) {
+			statusDone <- errors.New("status reported the browser dead while a page action was running")
+			return
+		}
+		statusDone <- nil
+	}()
+
+	select {
+	case err := <-statusDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("status blocked on the page-action gate")
+	}
+
+	select {
+	case <-waitDone:
+		t.Fatal("page action released the gate before status returned")
+	default:
+	}
+
+	cancel()
+	select {
+	case <-waitDone:
+	case <-time.After(time.Second):
+		t.Fatal("page action did not stop")
+	}
 }
