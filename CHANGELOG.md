@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep status responsive during long page actions and stop the newly launched daemon and browser process group after startup times out. Thanks @SebTardif.
+- Update WebSocket and system dependencies and build with Go 1.27.5 to fix reachable WebSocket and standard-library vulnerabilities; retain the Go 1.26 minimum.
+
 ## 0.2.1 - 2026-11-15
 
 **Highlights:** Preserve live browser sessions, honor long DOM waits, and build with patched Go standard-library security fixes.

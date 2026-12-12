@@ -193,9 +193,34 @@ func (c *Controller) executeCDP(ctx context.Context, actions ...chromedp.Action)
 	return chromedp.Run(ctx, actions...)
 }
 
+// observe reads page state without the exclusive page-action gate.
+// A DOM wait holds that gate for its whole timeout. Status has to answer
+// anyway, or the CLI treats the live daemon as not running.
+func (c *Controller) observe(ctx context.Context, actions ...chromedp.Action) error {
+	c.mu.Lock()
+	tabCtx := c.tabCtx
+	closed := c.cancelAll == nil
+	c.mu.Unlock()
+	if tabCtx == nil || closed {
+		return errors.New("browser closed")
+	}
+
+	// Stay inside the CLI status deadline of two seconds.
+	runCtx, cancel := context.WithTimeout(tabCtx, 1500*time.Millisecond)
+	defer cancel()
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		stop := context.AfterFunc(ctx, cancel)
+		defer stop()
+	}
+	return c.executeCDP(runCtx, actions...)
+}
+
 func (c *Controller) Alive(ctx context.Context) bool {
 	var title string
-	return c.run(ctx, 0, chromedp.Title(&title)) == nil
+	return c.observe(ctx, chromedp.Title(&title)) == nil
 }
 
 func (c *Controller) Navigate(ctx context.Context, url string) (string, string, error) {
@@ -260,7 +285,7 @@ func (c *Controller) Screenshot(ctx context.Context, selector string) ([]byte, e
 
 func (c *Controller) Location(ctx context.Context) (string, error) {
 	var loc string
-	if err := c.run(ctx, 0, chromedp.Location(&loc)); err != nil {
+	if err := c.observe(ctx, chromedp.Location(&loc)); err != nil {
 		return "", err
 	}
 	return loc, nil
@@ -268,7 +293,7 @@ func (c *Controller) Location(ctx context.Context) (string, error) {
 
 func (c *Controller) Title(ctx context.Context) (string, error) {
 	var title string
-	if err := c.run(ctx, 0, chromedp.Title(&title)); err != nil {
+	if err := c.observe(ctx, chromedp.Title(&title)); err != nil {
 		return "", err
 	}
 	return title, nil

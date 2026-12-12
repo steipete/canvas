@@ -117,12 +117,19 @@ func newStartCmd(root *rootFlags) *cobra.Command {
 				args2 = append(args2, "--temp-dir")
 			}
 
-			if err := spawnDaemon(os.Args[0], args2, logFile); err != nil {
+			proc, err := spawnDaemon(os.Args[0], args2, logFile)
+			if err != nil {
 				return err
 			}
 
-			sess, err := awaitDaemonReady(stateDir, 15*time.Second)
+			sess, err := awaitDaemonReady(stateDir, daemonReadyTimeout)
 			if err != nil {
+				// The daemon was detached into its own process group. Stop that
+				// group before returning, or it keeps running where canvas stop
+				// cannot see it and a later start launches another one.
+				if killErr := killDaemon(proc); killErr != nil {
+					err = fmt.Errorf("%w (failed to stop the new daemon: %v)", err, killErr)
+				}
 				return fmt.Errorf("%w (see %s)", err, logPath)
 			}
 
@@ -163,11 +170,37 @@ func statusEndpointDead(err error) bool {
 	return errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
-var spawnDaemon = func(bin string, args []string, logFile *os.File) error {
+// daemonReadyTimeout is how long start waits for the detached daemon.
+// Tests shorten it. Production stays at 15 seconds.
+var daemonReadyTimeout = 15 * time.Second
+
+var spawnDaemon = func(bin string, args []string, logFile *os.File) (*exec.Cmd, error) {
 	proc := exec.Command(bin, args...)
 	proc.Stdout = logFile
 	proc.Stderr = logFile
 	proc.Stdin = nil
-	proc.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	return proc.Start()
+	proc.SysProcAttr = detachProcAttr()
+	if err := proc.Start(); err != nil {
+		return nil, err
+	}
+	return proc, nil
+}
+
+func killDaemon(proc *exec.Cmd) error {
+	if proc == nil || proc.Process == nil || proc.ProcessState != nil {
+		return nil
+	}
+	signalErr := signalDaemonGroup(proc)
+	waitErr := proc.Wait()
+	if signalErr != nil {
+		return signalErr
+	}
+	if waitErr == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(waitErr, &exitErr) || errors.Is(waitErr, os.ErrProcessDone) || errors.Is(waitErr, syscall.ECHILD) {
+		return nil
+	}
+	return waitErr
 }
