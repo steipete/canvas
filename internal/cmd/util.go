@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,20 +37,17 @@ func printJSON(v any) error {
 	return nil
 }
 
-func awaitDaemonReady(stateDir string, timeout time.Duration) (state.Session, error) {
+func awaitDaemonReady(stateDir string, timeout time.Duration) (rpc.StatusResponse, error) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		s, err := state.Load(stateDir)
 		if err == nil && s.SocketPath != "" {
 			c := rpc.NewUnixClient(s.SocketPath, s.Token)
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_, stErr := c.Status(ctx)
-			cancel()
-			if stErr == nil {
-				return s, nil
+			if st, err := daemonStatus(c); err == nil && st.Running {
+				return st, nil
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return state.Session{}, errors.New("timed out waiting for daemon")
+	return rpc.StatusResponse{}, errors.New("timed out waiting for daemon")
 }

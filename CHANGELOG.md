@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Honor `--app=false` and `--stealth=false` when starting Canvas in the background.
+- Keep the saved session if shutdown fails or another daemon replaces it during stop. A failed restart now reports the error before launching a replacement.
 - Keep status responsive during long page actions and stop the newly launched daemon and browser process group after startup times out. Thanks @SebTardif.
 - Update WebSocket and system dependencies and build with Go 1.27.5 to fix reachable WebSocket and standard-library vulnerabilities; retain the Go 1.26 minimum.
 

@@ -1,10 +1,8 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -18,9 +16,7 @@ func newDevToolsCmd(root *rootFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			st, err := c.Status(ctx)
-			cancel()
+			st, err := daemonStatus(c)
 			if err != nil {
 				return err
 			}

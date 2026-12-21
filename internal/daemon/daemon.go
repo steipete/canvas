@@ -59,10 +59,6 @@ func Run(cfg Config) error {
 		Handler: staticHandler,
 	}
 
-	go func() {
-		_ = httpSrv.Serve(httpLn)
-	}()
-
 	actualPort := httpLn.Addr().(*net.TCPAddr).Port
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d/", actualPort)
 
@@ -81,6 +77,8 @@ func Run(cfg Config) error {
 		}
 		return out
 	})
+
+	go func() { _ = httpSrv.Serve(httpLn) }()
 
 	// Browser controller.
 	profileDir := filepath.Join(cfg.StateDir, "chrome-profile")
@@ -350,8 +348,8 @@ func Run(cfg Config) error {
 	// File watcher for auto-reload.
 	if cfg.Watch {
 		go func() {
-			_ = watch.WatchRecursive(rootCtx, cfg.ServeDir, watch.Options{Debounce: 250 * time.Millisecond}, func() {
-				_ = controller.Reload(context.Background())
+			_ = watch.WatchRecursive(rootCtx, cfg.ServeDir, func() {
+				_ = controller.Reload(rootCtx)
 			})
 		}()
 	}
@@ -359,6 +357,7 @@ func Run(cfg Config) error {
 	// Handle signals.
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
 
 	select {
 	case <-stopCh:

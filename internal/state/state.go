@@ -8,9 +8,7 @@ import (
 	"time"
 )
 
-const (
-	sessionFileName = "session.json"
-)
+const sessionFileName = "session.json"
 
 type Session struct {
 	PID           int       `json:"pid"`
@@ -25,10 +23,6 @@ type Session struct {
 	DevToolsPort  int       `json:"devtools_port,omitempty"`
 	DevToolsWSURL string    `json:"devtools_ws_url,omitempty"`
 	BrowserBin    string    `json:"browser_bin,omitempty"`
-}
-
-func Dir(stateDir string) string {
-	return stateDir
 }
 
 func SessionPath(stateDir string) string {

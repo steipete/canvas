@@ -5,15 +5,13 @@ import (
 	"errors"
 	"testing"
 	"time"
-
-	"github.com/chromedp/chromedp"
 )
 
 func TestCloseReturnsWhileNavigateIsStuck(t *testing.T) {
 	tabCtx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	started := make(chan struct{})
-	run := func(ctx context.Context, actions ...chromedp.Action) error {
+	run := func(ctx context.Context, actions ...step) error {
 		if _, hasDeadline := ctx.Deadline(); hasDeadline {
 			return nil
 		}
@@ -59,7 +57,7 @@ func TestNavigateStopsWhenTheRequestEnds(t *testing.T) {
 	tabCtx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	started := make(chan struct{})
-	run := func(ctx context.Context, actions ...chromedp.Action) error {
+	run := func(ctx context.Context, actions ...step) error {
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()
@@ -93,7 +91,7 @@ func TestNavigateStopsWhenTheRequestEnds(t *testing.T) {
 func TestCanceledRequestDoesNotRunBrowserAction(t *testing.T) {
 	tabCtx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	controller := &Controller{tabCtx: tabCtx, cancelAll: cancel, runCDP: func(context.Context, ...chromedp.Action) error {
+	controller := &Controller{tabCtx: tabCtx, cancelAll: cancel, runCDP: func(context.Context, ...step) error {
 		t.Fatal("canceled request reached browser")
 		return nil
 	}}
@@ -108,7 +106,7 @@ func TestQueuedRequestCanBeCanceled(t *testing.T) {
 	tabCtx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	started := make(chan struct{})
-	controller := &Controller{tabCtx: tabCtx, cancelAll: cancel, runCDP: func(ctx context.Context, _ ...chromedp.Action) error {
+	controller := &Controller{tabCtx: tabCtx, cancelAll: cancel, runCDP: func(ctx context.Context, _ ...step) error {
 		select {
 		case <-started:
 			t.Error("queued browser action ran concurrently")
@@ -145,7 +143,7 @@ func TestStatusReadsWhilePageActionHoldsGate(t *testing.T) {
 	controller := &Controller{
 		tabCtx:    tabCtx,
 		cancelAll: cancel,
-		runCDP: func(ctx context.Context, _ ...chromedp.Action) error {
+		runCDP: func(ctx context.Context, _ ...step) error {
 			select {
 			case <-holding:
 				return nil

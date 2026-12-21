@@ -1,10 +1,8 @@
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -21,9 +19,7 @@ func newFocusCmd(root *rootFlags) *cobra.Command {
 				return err
 			}
 
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			st, stErr := c.Status(ctx)
-			cancel()
+			st, stErr := daemonStatus(c)
 			if stErr != nil || !st.Running {
 				if root.jsonOutput {
 					return printJSON(map[string]any{"ok": false, "running": false})

@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,22 +11,14 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/steipete/canvas/internal/daemon"
 	"github.com/steipete/canvas/internal/rpc"
 	"github.com/steipete/canvas/internal/state"
 )
 
 func newStartCmd(root *rootFlags) *cobra.Command {
-	var (
-		dir          string
-		port         int
-		devToolsPort int
-		headless     bool
-		app          bool
-		windowSize   string
-		browserBin   string
-		stealth      bool
-		restart      bool
-	)
+	var opts daemon.Config
+	var restart bool
 
 	cmd := &cobra.Command{
 		Use:   "start",
@@ -38,52 +29,26 @@ func newStartCmd(root *rootFlags) *cobra.Command {
 				return err
 			}
 
-			// If already running, just report status (unless restarting).
 			if s, err := state.Load(stateDir); err == nil && s.SocketPath != "" {
 				c := rpc.NewUnixClient(s.SocketPath, s.Token)
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				st, stErr := c.Status(ctx)
-				cancel()
-				if stErr == nil && st.Running {
-					if restart {
-						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-						_, _ = c.Stop(ctx)
-						cancel()
-						_ = state.Remove(stateDir)
-					} else {
-						if root.jsonOutput {
-							return printJSON(st)
-						}
-						fmt.Fprintf(os.Stdout, "running: http://%s:%d/\n", st.HTTPAddr, st.HTTPPort)
-						fmt.Fprintf(os.Stdout, "dir: %s\n", st.Dir)
-						if st.DevToolsWSURL != "" {
-							fmt.Fprintf(os.Stdout, "devtools: %s\n", st.DevToolsWSURL)
-						} else if st.DevToolsPort != 0 {
-							fmt.Fprintf(os.Stdout, "devtools-port: %d\n", st.DevToolsPort)
-						}
-						return nil
+				st, err := daemonStatus(c)
+				switch {
+				case err != nil && !statusEndpointDead(err):
+					return fmt.Errorf("cannot query the existing daemon; let its current operation finish and retry canvas start: %w", err)
+				case st.Running && err == nil:
+					if !restart {
+						return printRunning(root, st, false)
 					}
-				} else if stErr == nil || statusEndpointDead(stErr) {
-					// Stale session; remove and proceed.
-					_ = state.Remove(stateDir)
-				} else {
-					// Not a dead socket. Leave the running daemon in place.
-					return fmt.Errorf("cannot query the existing daemon; let its current operation finish and retry canvas start: %w", stErr)
+					if err := stopSession(c, s, stateDir); err != nil {
+						return err
+					}
+				default:
+					if err := state.Remove(stateDir); err != nil {
+						return err
+					}
 				}
-			}
-
-			tempDir := false
-			if dir == "" {
-				d, err := os.MkdirTemp("", "canvas-*")
-				if err != nil {
-					return err
-				}
-				dir = d
-				tempDir = true
-			} else {
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					return err
-				}
+			} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
 			}
 
 			if err := os.MkdirAll(stateDir, 0o700); err != nil {
@@ -97,32 +62,44 @@ func newStartCmd(root *rootFlags) *cobra.Command {
 			}
 			defer logFile.Close()
 
-			args2 := []string{
+			cfg := opts
+			if err := prepareServeDir(&cfg); err != nil {
+				return err
+			}
+			ready := false
+			if cfg.TempDir {
+				defer func() {
+					if !ready {
+						_ = os.Remove(cfg.ServeDir)
+					}
+				}()
+			}
+			daemonArgs := []string{
 				"daemon",
 				"--state-dir", stateDir,
-				"--dir", dir,
-				"--port", fmt.Sprintf("%d", port),
-				"--devtools-port", fmt.Sprintf("%d", devToolsPort),
-				"--app", fmt.Sprintf("%t", app),
-				"--stealth", fmt.Sprintf("%t", stealth),
-				"--window-size", windowSize,
+				"--dir", cfg.ServeDir,
+				"--port", fmt.Sprint(cfg.HTTPPort),
+				"--devtools-port", fmt.Sprint(cfg.DevToolsPort),
+				fmt.Sprintf("--app=%t", cfg.App),
+				fmt.Sprintf("--stealth=%t", cfg.Stealth),
+				"--window-size", cfg.WindowSize,
 			}
-			if headless {
-				args2 = append(args2, "--headless")
+			if cfg.Headless {
+				daemonArgs = append(daemonArgs, "--headless")
 			}
-			if browserBin != "" {
-				args2 = append(args2, "--browser-bin", browserBin)
+			if cfg.BrowserBin != "" {
+				daemonArgs = append(daemonArgs, "--browser-bin", cfg.BrowserBin)
 			}
-			if tempDir {
-				args2 = append(args2, "--temp-dir")
+			if cfg.TempDir {
+				daemonArgs = append(daemonArgs, "--temp-dir")
 			}
 
-			proc, err := spawnDaemon(os.Args[0], args2, logFile)
+			proc, err := spawnDaemon(os.Args[0], daemonArgs, logFile)
 			if err != nil {
 				return err
 			}
 
-			sess, err := awaitDaemonReady(stateDir, daemonReadyTimeout)
+			st, err := awaitDaemonReady(stateDir, daemonReadyTimeout)
 			if err != nil {
 				// The daemon was detached into its own process group. Stop that
 				// group before returning, or it keeps running where canvas stop
@@ -133,33 +110,12 @@ func newStartCmd(root *rootFlags) *cobra.Command {
 				return fmt.Errorf("%w (see %s)", err, logPath)
 			}
 
-			c := rpc.NewUnixClient(sess.SocketPath, sess.Token)
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			st, _ := c.Status(ctx)
-			cancel()
-
-			if root.jsonOutput {
-				return printJSON(st)
-			}
-			fmt.Fprintf(os.Stdout, "running: http://%s:%d/\n", st.HTTPAddr, st.HTTPPort)
-			fmt.Fprintf(os.Stdout, "dir: %s\n", st.Dir)
-			if st.DevToolsWSURL != "" {
-				fmt.Fprintf(os.Stdout, "devtools: %s\n", st.DevToolsWSURL)
-			} else if st.DevToolsPort != 0 {
-				fmt.Fprintf(os.Stdout, "devtools-port: %d\n", st.DevToolsPort)
-			}
-			return nil
+			ready = true
+			return printRunning(root, st, false)
 		},
 	}
 
-	cmd.Flags().StringVar(&dir, "dir", "", "Directory to serve (defaults to a temporary directory)")
-	cmd.Flags().IntVar(&port, "port", 0, "HTTP port (0 picks a random free port)")
-	cmd.Flags().IntVar(&devToolsPort, "devtools-port", 0, "DevTools remote debugging port (0 picks a random free port)")
-	cmd.Flags().BoolVar(&headless, "headless", false, "Run browser headless")
-	cmd.Flags().BoolVar(&app, "app", true, "Launch browser in app mode (chromeless window)")
-	cmd.Flags().BoolVar(&stealth, "stealth", true, "Best-effort automation detection reduction")
-	cmd.Flags().StringVar(&windowSize, "window-size", "1280,720", "Browser window size, e.g. 1280,720")
-	cmd.Flags().StringVar(&browserBin, "browser-bin", "", "Chromium/Chrome binary path (optional)")
+	bindServeFlags(cmd, &opts)
 	cmd.Flags().BoolVar(&restart, "restart", false, "Restart if already running")
 
 	return cmd

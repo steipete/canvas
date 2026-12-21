@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"time"
@@ -34,8 +33,7 @@ func newEvalCmd(root *rootFlags) *cobra.Command {
 			case string:
 				fmt.Fprintln(os.Stdout, v)
 			default:
-				b, _ := json.MarshalIndent(out.Value, "", "  ")
-				fmt.Fprintln(os.Stdout, string(b))
+				return printJSON(out.Value)
 			}
 			return nil
 		},

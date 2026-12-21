@@ -4,21 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 )
 
-type Options struct {
-	Debounce time.Duration
-}
-
-func WatchRecursive(ctx context.Context, root string, opts Options, onChange func()) error {
-	if opts.Debounce <= 0 {
-		opts.Debounce = 250 * time.Millisecond
-	}
-
+func WatchRecursive(ctx context.Context, root string, onChange func()) error {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return err
@@ -29,36 +20,39 @@ func WatchRecursive(ctx context.Context, root string, opts Options, onChange fun
 		return err
 	}
 
-	var (
-		mu    sync.Mutex
-		timer *time.Timer
-	)
-	trigger := func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if timer == nil {
-			timer = time.AfterFunc(opts.Debounce, onChange)
-			return
+	return watchChanges(ctx, w, onChange)
+}
+
+func watchChanges(ctx context.Context, w *fsnotify.Watcher, onChange func()) error {
+	const debounce = 250 * time.Millisecond
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
 		}
-		timer.Reset(opts.Debounce)
-	}
+	}()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case err := <-w.Errors:
-			if err != nil {
-				return err
+			return err
+		case ev, ok := <-w.Events:
+			if !ok {
+				return nil
 			}
-		case ev := <-w.Events:
 			// Track new directories so recursive watching keeps working.
 			if ev.Op&fsnotify.Create != 0 {
 				if fi, err := os.Stat(ev.Name); err == nil && fi.IsDir() {
 					_ = addRecursive(w, ev.Name)
 				}
 			}
-			trigger()
+			if timer == nil {
+				timer = time.AfterFunc(debounce, onChange)
+			} else {
+				timer.Reset(debounce)
+			}
 		}
 	}
 }
