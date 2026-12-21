@@ -1,17 +1,6 @@
 # canvas
 
-Note: I integrated this idea into https://github.com/steipete/clawdis - for now that's the main point where I'll iterate on this.
-Canvas still has a great use case for less integrated personal assistants, my use case for now is in Clawdis tho.
-
-`canvas` is a small Go tool that gives an agent a “visual workspace”:
-
-- Serves a directory over HTTP (defaults to a new temp dir).
-- Launches a controlled Chromium tab (single-tab).
-- Exposes simple CLI commands to navigate, run JavaScript, query/modify DOM, take screenshots, and reload.
-- Auto-reloads the tab when files on disk change.
-- When the served directory has no `index.html` yet, Canvas shows a built-in welcome page.
-
-This is intentionally flexible: an agent can write HTML/CSS/JS to disk, view it in a real browser, validate it via DOM/JS queries, and capture screenshots.
+Canvas serves a local directory in a dedicated Chromium tab. Use the CLI to navigate, run JavaScript, inspect or edit the DOM, and capture screenshots. The tab reloads when files change.
 
 ## Install / Build
 
@@ -52,13 +41,13 @@ On Linux, install Chromium (on Omarchy: `omarchy pkg add chromium`). Canvas dete
 
 ## Quickstart
 
-Start a background session (headed by default):
+Start a background session with a browser window. To use a regular browser window without app mode, run `canvas start --app=false`.
 
 ```sh
 canvas start
 ```
 
-Restart the session (useful after updating Canvas, or to relaunch Chrome; cleanup from the old daemon preserves the replacement session):
+Restart after updating Canvas. If the daemon does not confirm shutdown and its socket is still reachable, Canvas preserves the session and reports the error. Wait for the current operation to finish and retry.
 
 ```sh
 canvas start --restart
@@ -114,8 +103,8 @@ canvas dom wait "#result" --state visible --timeout 10s
 Screenshots:
 
 ```sh
-canvas screenshot --out /tmp/canvas.png
-canvas screenshot --selector "#app" --out /tmp/app.png
+canvas screenshot --out canvas.png
+canvas screenshot --selector "#app" --out app.png
 ```
 
 Stop the session (in-flight browser commands are canceled so shutdown can complete):
@@ -134,7 +123,7 @@ The served directory is mapped directly to URL paths:
 
 Directory listings are not enabled.
 
-If `/` doesn’t have an `index.html` yet, Canvas serves a built-in welcome page instead of a plain 404 (helpful for first run).
+When neither index file exists at the root, Canvas serves its built-in welcome page.
 
 ## Commands
 
@@ -142,12 +131,12 @@ If `/` doesn’t have an `index.html` yet, Canvas serves a built-in welcome page
 - `canvas serve`: foreground mode (useful for debugging); stop any existing session first
 - `canvas status`: shows whether a session is running
 - `canvas stop` (alias: `close`): stops server + closes controlled browser
-- `canvas focus`: brings the controlled browser window to the front (macOS; no-op in headless)
+- `canvas focus`: brings the controlled browser window to the front (macOS or Hyprland, no-op in headless)
 - `canvas devtools`: prints DevTools websocket URL (or just the port)
 - `canvas goto`: navigate to a path (e.g. `/yolo`) or full URL
 - `canvas eval`: evaluate JavaScript
 - `canvas dom`: DOM utilities (`query`, `all`, `attr`, `click`, `type`, `wait`)
-- `canvas screenshot`: capture a PNG screenshot (full page or selector)
+- `canvas screenshot`: capture a PNG screenshot (viewport or selector)
 - `canvas reload`: reload the page
 
 ## DevTools (remote debugging)
@@ -162,6 +151,7 @@ Canvas launches Chromium with remote debugging bound to `127.0.0.1` and a dedica
 State is stored under the platform config dir:
 
 - macOS: `~/Library/Application Support/canvas/`
+- Linux: `$XDG_CONFIG_HOME/canvas/`, defaulting to `~/.config/canvas/`
 
 You can override this with:
 
@@ -179,11 +169,6 @@ By default, the headed browser is launched in app mode (chromeless) — disable 
 
 Canvas also applies a best-effort “stealth” configuration to reduce automation detection signals — disable with `--stealth=false`.
 
-## Roadmap
-
-- Attach to an existing Chrome/Chromium session (instead of always launching our own).
-- Screenshot options: no viewport sizing, full-page vs viewport toggle, JPEG, clip rect, DPR control.
-- File server features: no SPA fallback, no custom headers, no directory listing toggle, no 404 page.
-- Session robustness: no stale-session cleanup, PID validation, or “restart” command; daemon log exists but no `canvas logs`.
+## Session behavior
 
 Long DOM waits honor `--timeout` beyond 30 seconds, while status queries remain responsive. A startup timeout stops the daemon and browser process group started by that command. If `start` cannot query a saved session, it preserves it; let the current browser operation finish and retry. A missing socket is recovered automatically.

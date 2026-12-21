@@ -105,7 +105,7 @@ func TestStartCommand_Restart_StopsAndSpawns(t *testing.T) {
 
 	flags := &rootFlags{jsonOutput: false}
 	cmd := newStartCmd(flags)
-	cmd.SetArgs([]string{"--restart"})
+	cmd.SetArgs([]string{"--restart", "--dir", t.TempDir()})
 
 	var buf bytes.Buffer
 	restore, err := captureStdout(&buf)
