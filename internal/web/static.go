@@ -57,14 +57,6 @@ func (h *StaticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if info.IsDir() {
-		if h.serveIndex(w, r, target) {
-			return
-		}
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
-
 	http.ServeFile(w, r, target)
 }
 

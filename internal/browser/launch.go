@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -17,19 +16,6 @@ import (
 	"github.com/chromedp/chromedp/remote"
 )
 
-type LaunchOptions struct {
-	BrowserBin   string
-	Headless     bool
-	UserDataDir  string
-	DevToolsPort int
-
-	// StartURL is used for app-mode (and for picking an initial target).
-	StartURL string
-	AppMode  bool
-
-	WindowSize string // e.g. "1280,720"
-}
-
 type launchedBrowser struct {
 	Cmd          *exec.Cmd
 	DevToolsWS   string
@@ -37,7 +23,7 @@ type launchedBrowser struct {
 	TargetID     target.ID
 }
 
-func launch(ctx context.Context, opts LaunchOptions) (launchedBrowser, error) {
+func launch(ctx context.Context, opts Options) (launchedBrowser, error) {
 	if opts.DevToolsPort == 0 {
 		return launchedBrowser{}, errors.New("missing DevTools port")
 	}
@@ -51,12 +37,6 @@ func launch(ctx context.Context, opts LaunchOptions) (launchedBrowser, error) {
 	if os.Getenv("CANVAS_DEBUG") != "" {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
-	} else {
-		cmd.Stdout = io.Discard
-		cmd.Stderr = io.Discard
-	}
-
-	if os.Getenv("CANVAS_DEBUG") != "" {
 		log.Printf("launching browser: %s %s", opts.BrowserBin, strings.Join(args, " "))
 	}
 
@@ -72,22 +52,18 @@ func launch(ctx context.Context, opts LaunchOptions) (launchedBrowser, error) {
 		return launchedBrowser{}, fmt.Errorf("wait for browser DevTools endpoint: %w", err)
 	}
 
-	// Prefer attaching to the first "page" target (ideally the app/start URL).
-	tgtID := target.ID("")
-	targets, _ := DevToolsTargets(opts.DevToolsPort)
-	if len(targets) > 0 {
-		tgtID = pickTarget(targets, opts.StartURL)
-	}
+	// With no matching page, chromedp opens a new tab.
+	targets, _ := devToolsTargets(opts.DevToolsPort)
 
 	return launchedBrowser{
 		Cmd:          cmd,
 		DevToolsWS:   ws,
 		DevToolsPort: opts.DevToolsPort,
-		TargetID:     tgtID,
+		TargetID:     pickTarget(targets, opts.StartURL),
 	}, nil
 }
 
-func buildLaunchArgs(opts LaunchOptions) []string {
+func buildLaunchArgs(opts Options) []string {
 	args := []string{
 		"--remote-debugging-address=127.0.0.1",
 		fmt.Sprintf("--remote-debugging-port=%d", opts.DevToolsPort),

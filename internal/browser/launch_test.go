@@ -6,7 +6,7 @@ import (
 )
 
 func TestBuildLaunchArgs_NoBrittleAutomationFlags(t *testing.T) {
-	args := buildLaunchArgs(LaunchOptions{
+	args := buildLaunchArgs(Options{
 		DevToolsPort: 9222,
 		StartURL:     "http://127.0.0.1:1234/",
 		AppMode:      true,
@@ -22,7 +22,7 @@ func TestBuildLaunchArgs_NoBrittleAutomationFlags(t *testing.T) {
 }
 
 func TestBuildLaunchArgs_AppMode(t *testing.T) {
-	args := buildLaunchArgs(LaunchOptions{
+	args := buildLaunchArgs(Options{
 		DevToolsPort: 9222,
 		StartURL:     "http://127.0.0.1:1234/",
 		AppMode:      true,
@@ -34,7 +34,7 @@ func TestBuildLaunchArgs_AppMode(t *testing.T) {
 }
 
 func TestBuildLaunchArgs_HeadlessUsesURL(t *testing.T) {
-	args := buildLaunchArgs(LaunchOptions{
+	args := buildLaunchArgs(Options{
 		DevToolsPort: 9222,
 		StartURL:     "http://127.0.0.1:1234/",
 		AppMode:      true,

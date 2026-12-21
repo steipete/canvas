@@ -38,7 +38,6 @@ type Controller struct {
 	cancelAll     context.CancelFunc
 	browserCmd    *exec.Cmd
 	browserBin    string
-	headless      bool
 	browserPID    int
 	devToolsPort  int
 	devToolsWSURL string
@@ -78,15 +77,9 @@ func New(ctx context.Context, opts Options) (*Controller, error) {
 		opts.WindowSize = "1280,720"
 	}
 
-	launched, err := launch(ctx, LaunchOptions{
-		BrowserBin:   bin,
-		Headless:     opts.Headless,
-		UserDataDir:  opts.UserDataDir,
-		DevToolsPort: devToolsPort,
-		StartURL:     opts.StartURL,
-		AppMode:      opts.AppMode,
-		WindowSize:   opts.WindowSize,
-	})
+	opts.BrowserBin = bin
+	opts.DevToolsPort = devToolsPort
+	launched, err := launch(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +95,6 @@ func New(ctx context.Context, opts Options) (*Controller, error) {
 		cancelAll:     cancel,
 		browserCmd:    launched.Cmd,
 		browserBin:    bin,
-		headless:      opts.Headless,
 		browserPID:    launched.Cmd.Process.Pid,
 		devToolsPort:  launched.DevToolsPort,
 		devToolsWSURL: launched.DevToolsWS,
@@ -116,7 +108,6 @@ func New(ctx context.Context, opts Options) (*Controller, error) {
 }
 
 func (c *Controller) BrowserBinary() string { return c.browserBin }
-func (c *Controller) Headless() bool        { return c.headless }
 func (c *Controller) BrowserPID() int       { return c.browserPID }
 func (c *Controller) DevToolsPort() int     { return c.devToolsPort }
 func (c *Controller) DevToolsWSURL() string { return c.devToolsWSURL }
@@ -161,6 +152,15 @@ func (c *Controller) Close() error {
 }
 
 func (c *Controller) run(ctx context.Context, timeout time.Duration, actions ...step) error {
+	return c.execute(ctx, timeout, true, actions...)
+}
+
+// Status must stay responsive while a DOM wait holds the page-action gate.
+func (c *Controller) observe(ctx context.Context, actions ...step) error {
+	return c.execute(ctx, 1500*time.Millisecond, false, actions...)
+}
+
+func (c *Controller) execute(ctx context.Context, timeout time.Duration, exclusive bool, actions ...step) error {
 	c.mu.Lock()
 	tabCtx := c.tabCtx
 	closed := c.cancelAll == nil
@@ -191,14 +191,16 @@ func (c *Controller) run(ctx context.Context, timeout time.Duration, actions ...
 		stop := context.AfterFunc(ctx, cancel)
 		defer stop()
 	}
-	select {
-	case gate <- struct{}{}:
-		defer func() { <-gate }()
-	case <-runCtx.Done():
-		return runCtx.Err()
-	}
-	if err := runCtx.Err(); err != nil {
-		return err
+	if exclusive {
+		select {
+		case gate <- struct{}{}:
+			defer func() { <-gate }()
+		case <-runCtx.Done():
+			return runCtx.Err()
+		}
+		if err := runCtx.Err(); err != nil {
+			return err
+		}
 	}
 	return c.executeCDP(runCtx, actions...)
 }
@@ -210,34 +212,9 @@ func (c *Controller) executeCDP(ctx context.Context, actions ...step) error {
 	return chromedp.Do(ctx, actions...)
 }
 
-// observe reads page state without the exclusive page-action gate.
-// A DOM wait holds that gate for its whole timeout. Status has to answer
-// anyway, or the CLI treats the live daemon as not running.
-func (c *Controller) observe(ctx context.Context, actions ...step) error {
-	c.mu.Lock()
-	tabCtx := c.tabCtx
-	closed := c.cancelAll == nil
-	c.mu.Unlock()
-	if tabCtx == nil || closed {
-		return errors.New("browser closed")
-	}
-
-	// Stay inside the CLI status deadline of two seconds.
-	runCtx, cancel := context.WithTimeout(tabCtx, 1500*time.Millisecond)
-	defer cancel()
-	if ctx != nil {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		stop := context.AfterFunc(ctx, cancel)
-		defer stop()
-	}
-	return c.executeCDP(runCtx, actions...)
-}
-
 func (c *Controller) Alive(ctx context.Context) bool {
-	var title string
-	return c.observe(ctx, collect(chromedp.Title(), &title)) == nil
+	_, err := c.Title(ctx)
+	return err == nil
 }
 
 func (c *Controller) Navigate(ctx context.Context, url string) (string, string, error) {
