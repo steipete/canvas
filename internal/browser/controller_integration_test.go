@@ -5,11 +5,13 @@ package browser
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -27,7 +29,26 @@ document.addEventListener('change', event => changes.push(event.target.value));
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	controller, err := New(ctx, Options{BrowserBin: os.Getenv("CANVAS_TEST_BROWSER_BIN"), Headless: true, UserDataDir: t.TempDir(), StartURL: server.URL})
+	profile, err := os.MkdirTemp("", "canvas-test-profile-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		// Chrome helpers can finish writing after the main process exits.
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			err := os.RemoveAll(profile)
+			if err == nil {
+				return
+			}
+			if !errors.Is(err, syscall.ENOTEMPTY) || time.Now().After(deadline) {
+				t.Errorf("remove browser profile: %v", err)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	controller, err := New(ctx, Options{BrowserBin: os.Getenv("CANVAS_TEST_BROWSER_BIN"), Headless: true, UserDataDir: profile, StartURL: server.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
