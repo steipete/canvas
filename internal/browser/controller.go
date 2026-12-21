@@ -10,8 +10,6 @@ import (
 	"sync"
 	"time"
 
-	cdpbrowser "github.com/chromedp/cdproto/browser"
-	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
@@ -127,27 +125,14 @@ func (c *Controller) Close() error {
 		c.mu.Unlock()
 		return nil
 	}
-	tabCtx := c.tabCtx
-	cancelAll := c.cancelAll
-	cmd := c.browserCmd
+	cancelAll, cmd := c.cancelAll, c.browserCmd
 	c.cancelAll = nil
 	c.mu.Unlock()
 
-	// The browser close is bounded. Canceling the tab context afterwards
-	// unblocks a CDP call that is still waiting, without making that call
-	// hold the controller lock.
-	closeCtx, cancel := context.WithTimeout(tabCtx, 2*time.Second)
-	closeErr := c.executeCDP(closeCtx, chromedp.Func(func(ctx context.Context, _ *chromedp.Target) error {
-		_, err := chromedp.CallBrowser(ctx, cdpbrowser.Close, cdp.Empty{})
-		return err
-	}))
-	cancel()
+	// The remote allocator owns the tab. Canvas started the process and
+	// must reap it separately, even if a page action is still blocked.
 	cancelAll()
-	if closeErr == nil {
-		_ = waitProcess(cmd, 5*time.Second)
-	} else {
-		_ = terminateProcess(cmd, 2*time.Second)
-	}
+	_ = terminateProcess(cmd, 2*time.Second)
 	return nil
 }
 
