@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 - 2026-12-21
 
-- Honor `--app=false` and `--stealth=false` when starting Canvas in the background.
-- Keep the saved session if shutdown fails or another daemon replaces it during stop. A failed restart now reports the error before launching a replacement.
+**Highlights:** Keep `canvas status` responsive during long page actions, preserve sessions when shutdown fails, and fix security vulnerabilities in WebSocket handling and the Go standard library.
+
 - Keep status responsive during long page actions and stop the newly launched daemon and browser process group after startup times out. Thanks @SebTardif.
+- Keep the saved session if shutdown fails or another daemon replaces it during stop. A failed restart now reports the error before launching a replacement.
+- Honor `--app=false` and `--stealth=false` when starting Canvas in the background.
 - Update WebSocket and system dependencies and build with Go 1.27.5 to fix reachable WebSocket and standard-library vulnerabilities; retain the Go 1.26 minimum.
 
 ## 0.2.1 - 2026-11-15
