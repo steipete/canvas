@@ -14,6 +14,7 @@ import (
 
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 type LaunchOptions struct {
@@ -142,7 +143,7 @@ func pickTarget(targets []DevToolsTarget, startURL string) target.ID {
 }
 
 func newRemoteTabContext(parent context.Context, wsURL string, targetID target.ID) (context.Context, func(), error) {
-	allocCtx, allocCancel := chromedp.NewRemoteAllocator(parent, wsURL)
+	allocCtx, allocCancel := remote.NewAllocator(parent, wsURL)
 
 	ctxOpts := []chromedp.ContextOption{}
 	if os.Getenv("CANVAS_DEBUG") != "" {
@@ -158,8 +159,7 @@ func newRemoteTabContext(parent context.Context, wsURL string, targetID target.I
 		allocCancel()
 	}
 
-	// Sanity check.
-	if err := chromedp.Run(tabCtx); err != nil {
+	if err := chromedp.Do(tabCtx); err != nil {
 		cancel()
 		return nil, nil, err
 	}

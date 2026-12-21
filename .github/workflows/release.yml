@@ -23,7 +23,7 @@ jobs:
       pull-requests: write
       statuses: read
     # Follow eightctl: freeze, build, sign, independently verify, then publish.
-    uses: openclaw/release-workflows/.github/workflows/release-go-cli.yml@fc49859568b3781af7663bee48c003fd987dc08b # v1 (1.11.8)
+    uses: openclaw/release-workflows/.github/workflows/release-go-cli.yml@99313604435007b1bf10d809cf997a12458001e5 # v1.13.1
     with:
       dry-run: ${{ inputs.dry_run }}
       version: ${{ inputs.version }}

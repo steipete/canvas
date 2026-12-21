@@ -11,15 +11,29 @@ import (
 	"time"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
+type step = chromedp.Action[chromedp.Void]
+
+// Record a typed result without releasing the page-action gate between steps.
+func collect[T any](action chromedp.Action[T], dst *T) step {
+	return chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+		value, err := action(ctx, target)
+		if err == nil {
+			*dst = value
+		}
+		return err
+	})
+}
+
 type Controller struct {
 	mu            sync.Mutex
 	actionGate    chan struct{}
-	runCDP        func(context.Context, ...chromedp.Action) error
+	runCDP        func(context.Context, ...step) error
 	tabCtx        context.Context
 	cancelAll     context.CancelFunc
 	browserCmd    *exec.Cmd
@@ -132,7 +146,10 @@ func (c *Controller) Close() error {
 	// unblocks a CDP call that is still waiting, without making that call
 	// hold the controller lock.
 	closeCtx, cancel := context.WithTimeout(tabCtx, 2*time.Second)
-	closeErr := c.executeCDP(closeCtx, cdpbrowser.Close())
+	closeErr := c.executeCDP(closeCtx, chromedp.Func(func(ctx context.Context, _ *chromedp.Target) error {
+		_, err := chromedp.CallBrowser(ctx, cdpbrowser.Close, cdp.Empty{})
+		return err
+	}))
 	cancel()
 	cancelAll()
 	if closeErr == nil {
@@ -143,7 +160,7 @@ func (c *Controller) Close() error {
 	return nil
 }
 
-func (c *Controller) run(ctx context.Context, timeout time.Duration, actions ...chromedp.Action) error {
+func (c *Controller) run(ctx context.Context, timeout time.Duration, actions ...step) error {
 	c.mu.Lock()
 	tabCtx := c.tabCtx
 	closed := c.cancelAll == nil
@@ -186,17 +203,17 @@ func (c *Controller) run(ctx context.Context, timeout time.Duration, actions ...
 	return c.executeCDP(runCtx, actions...)
 }
 
-func (c *Controller) executeCDP(ctx context.Context, actions ...chromedp.Action) error {
+func (c *Controller) executeCDP(ctx context.Context, actions ...step) error {
 	if c.runCDP != nil {
 		return c.runCDP(ctx, actions...)
 	}
-	return chromedp.Run(ctx, actions...)
+	return chromedp.Do(ctx, actions...)
 }
 
 // observe reads page state without the exclusive page-action gate.
 // A DOM wait holds that gate for its whole timeout. Status has to answer
 // anyway, or the CLI treats the live daemon as not running.
-func (c *Controller) observe(ctx context.Context, actions ...chromedp.Action) error {
+func (c *Controller) observe(ctx context.Context, actions ...step) error {
 	c.mu.Lock()
 	tabCtx := c.tabCtx
 	closed := c.cancelAll == nil
@@ -220,7 +237,7 @@ func (c *Controller) observe(ctx context.Context, actions ...chromedp.Action) er
 
 func (c *Controller) Alive(ctx context.Context) bool {
 	var title string
-	return c.observe(ctx, chromedp.Title(&title)) == nil
+	return c.observe(ctx, collect(chromedp.Title(), &title)) == nil
 }
 
 func (c *Controller) Navigate(ctx context.Context, url string) (string, string, error) {
@@ -231,9 +248,9 @@ func (c *Controller) Navigate(ctx context.Context, url string) (string, string, 
 	var loc string
 	err := c.run(ctx, 0,
 		chromedp.Navigate(url),
-		chromedp.WaitReady("body", chromedp.ByQuery),
-		chromedp.Location(&loc),
-		chromedp.Title(&title),
+		chromedp.WaitReady(chromedp.CSS("body")),
+		collect(chromedp.Location(), &loc),
+		collect(chromedp.Title(), &title),
 	)
 	return loc, title, err
 }
@@ -241,13 +258,13 @@ func (c *Controller) Navigate(ctx context.Context, url string) (string, string, 
 func (c *Controller) Reload(ctx context.Context) error {
 	return c.run(ctx, 0,
 		chromedp.Reload(),
-		chromedp.WaitReady("body", chromedp.ByQuery),
+		chromedp.WaitReady(chromedp.CSS("body")),
 	)
 }
 
 func (c *Controller) Eval(ctx context.Context, expr string) (any, error) {
 	var out any
-	if err := c.run(ctx, 0, chromedp.Evaluate(expr, &out)); err != nil {
+	if err := c.run(ctx, 0, collect(chromedp.Evaluate[any](expr), &out)); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -255,7 +272,7 @@ func (c *Controller) Eval(ctx context.Context, expr string) (any, error) {
 
 func (c *Controller) OuterHTML(ctx context.Context, selector string) (string, error) {
 	var out string
-	if err := c.run(ctx, 0, chromedp.OuterHTML(selector, &out, chromedp.ByQuery)); err != nil {
+	if err := c.run(ctx, 0, collect(chromedp.OuterHTML(chromedp.CSS(selector)), &out)); err != nil {
 		return "", err
 	}
 	return out, nil
@@ -263,29 +280,25 @@ func (c *Controller) OuterHTML(ctx context.Context, selector string) (string, er
 
 func (c *Controller) Text(ctx context.Context, selector string) (string, error) {
 	var out string
-	if err := c.run(ctx, 0, chromedp.Text(selector, &out, chromedp.ByQuery)); err != nil {
+	if err := c.run(ctx, 0, collect(chromedp.Text(chromedp.CSS(selector)), &out)); err != nil {
 		return "", err
 	}
 	return out, nil
 }
 
 func (c *Controller) Screenshot(ctx context.Context, selector string) ([]byte, error) {
+	action := chromedp.CaptureScreenshot()
+	if selector != "" {
+		action = chromedp.Screenshot(chromedp.CSS(selector), chromedp.NodeVisible)
+	}
 	var buf []byte
-	var action chromedp.Action
-	if selector == "" {
-		action = chromedp.CaptureScreenshot(&buf)
-	} else {
-		action = chromedp.Screenshot(selector, &buf, chromedp.NodeVisible, chromedp.ByQuery)
-	}
-	if err := c.run(ctx, 0, action); err != nil {
-		return nil, err
-	}
-	return buf, nil
+	err := c.run(ctx, 0, collect(action, &buf))
+	return buf, err
 }
 
 func (c *Controller) Location(ctx context.Context) (string, error) {
 	var loc string
-	if err := c.observe(ctx, chromedp.Location(&loc)); err != nil {
+	if err := c.observe(ctx, collect(chromedp.Location(), &loc)); err != nil {
 		return "", err
 	}
 	return loc, nil
@@ -293,7 +306,7 @@ func (c *Controller) Location(ctx context.Context) (string, error) {
 
 func (c *Controller) Title(ctx context.Context) (string, error) {
 	var title string
-	if err := c.observe(ctx, chromedp.Title(&title)); err != nil {
+	if err := c.observe(ctx, collect(chromedp.Title(), &title)); err != nil {
 		return "", err
 	}
 	return title, nil
@@ -304,9 +317,9 @@ func (c *Controller) applyStealth() error {
 	defer c.mu.Unlock()
 
 	// Best-effort only: different Chromium builds support different CDP features.
-	_ = emulation.SetAutomationOverride(false).Do(c.tabCtx)
-	_ = page.Enable().Do(c.tabCtx)
-	_, err := page.AddScriptToEvaluateOnNewDocument(stealthScript).Do(c.tabCtx)
+	_, _ = chromedp.Call(c.tabCtx, emulation.SetAutomationOverride, emulation.SetAutomationOverrideParams{Enabled: false})
+	_, _ = chromedp.Call(c.tabCtx, page.Enable, page.EnableParams{})
+	_, err := chromedp.Call(c.tabCtx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: stealthScript})
 	return err
 }
 
@@ -339,7 +352,7 @@ func (c *Controller) QueryAll(ctx context.Context, selector, mode string) ([]str
 	}
 
 	var out []string
-	if err := c.run(ctx, 15*time.Second, chromedp.Evaluate(expr, &out)); err != nil {
+	if err := c.run(ctx, 15*time.Second, collect(chromedp.Evaluate[[]string](expr), &out)); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -358,7 +371,7 @@ func (c *Controller) Attr(ctx context.Context, selector, name string) (*string, 
 	expr := fmt.Sprintf(`(() => { const el = document.querySelector(%s); if (!el) return {"__canvas":"not_found"}; return el.getAttribute(%s); })()`, exprSel, exprName)
 
 	var out any
-	if err := c.run(ctx, 15*time.Second, chromedp.Evaluate(expr, &out)); err != nil {
+	if err := c.run(ctx, 15*time.Second, collect(chromedp.Evaluate[any](expr), &out)); err != nil {
 		return nil, err
 	}
 	switch v := out.(type) {
@@ -377,15 +390,15 @@ func (c *Controller) Click(ctx context.Context, selector string) error {
 	if selector == "" {
 		return errors.New("missing selector")
 	}
-	return c.run(ctx, 15*time.Second, chromedp.Click(selector, chromedp.ByQuery))
+	return c.run(ctx, 15*time.Second, chromedp.Click(chromedp.CSS(selector)))
 }
 
 func (c *Controller) Type(ctx context.Context, selector, text string, clear bool) error {
 	if selector == "" {
 		return errors.New("missing selector")
 	}
-	actions := []chromedp.Action{
-		chromedp.Focus(selector, chromedp.ByQuery),
+	actions := []step{
+		chromedp.Focus(chromedp.CSS(selector)),
 	}
 	if clear {
 		// Assign directly: JSON v2 omits empty strings in CDP call arguments.
@@ -395,9 +408,9 @@ func (c *Controller) Type(ctx context.Context, selector, text string, clear bool
 			el.dispatchEvent(new Event('input', {bubbles: true}));
 			el.dispatchEvent(new Event('change', {bubbles: true}));
 		})()`, strconv.Quote(selector))
-		actions = append(actions, chromedp.Evaluate(expr, nil))
+		actions = append(actions, chromedp.Evaluate[chromedp.Void](expr))
 	}
-	actions = append(actions, chromedp.SendKeys(selector, text, chromedp.ByQuery))
+	actions = append(actions, chromedp.SendKeys(chromedp.CSS(selector), text))
 
 	return c.run(ctx, 15*time.Second, actions...)
 }
@@ -413,18 +426,16 @@ func (c *Controller) Wait(ctx context.Context, selector, state string, timeout t
 		timeout = 10 * time.Second
 	}
 
-	var action chromedp.Action
+	var action step
 	switch state {
 	case "visible":
-		action = chromedp.WaitVisible(selector, chromedp.ByQuery)
+		action = chromedp.WaitVisible(chromedp.CSS(selector))
 	case "hidden":
-		action = chromedp.WaitNotVisible(selector, chromedp.ByQuery)
-	case "ready":
-		action = chromedp.WaitReady(selector, chromedp.ByQuery)
-	case "present":
-		action = chromedp.WaitReady(selector, chromedp.ByQuery)
+		action = chromedp.WaitNotVisible(chromedp.CSS(selector))
+	case "ready", "present":
+		action = chromedp.WaitReady(chromedp.CSS(selector))
 	case "gone":
-		action = chromedp.WaitNotPresent(selector, chromedp.ByQuery)
+		action = chromedp.WaitNotPresent(chromedp.CSS(selector))
 	default:
 		return errors.New("unknown state")
 	}
