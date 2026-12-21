@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.2.2 - 2026-12-21
 
 **Highlights:** Keep `canvas status` responsive during long page actions, preserve sessions when shutdown fails, and fix security vulnerabilities in WebSocket handling and the Go standard library.
