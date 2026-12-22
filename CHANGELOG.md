@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Refresh changed pages and assets even when two saves occur within the same second.
+- Reject blank screenshot, browser, session, navigation and DOM targets before accessing the session. Omit `--selector` for a viewport capture.
+- Reject negative `dom all --limit` values instead of returning all matches.
+- Update the Chromium protocol bindings to cdproto 0.162.5.
+
 ## 0.2.2 - 2026-12-21
 
 **Highlights:** Keep `canvas status` responsive during long page actions, preserve sessions when shutdown fails, and fix security vulnerabilities in WebSocket handling and the Go standard library.

@@ -26,6 +26,13 @@ func (h *StaticHandler) SetWelcome(p WelcomeProvider) {
 }
 
 func (h *StaticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// HTTP dates have second resolution. Two rapid saves can otherwise
+	// produce a 304 for different content, even on a manual reload.
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("If-Modified-Since") != "" {
+		r = r.Clone(r.Context())
+		r.Header.Del("If-Modified-Since")
+	}
 	reqPath := r.URL.Path
 	if reqPath == "" {
 		reqPath = "/"

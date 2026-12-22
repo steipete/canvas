@@ -56,9 +56,6 @@ func runDomQuery(root *rootFlags, selector, mode string) error {
 	if err != nil {
 		return err
 	}
-	if mode == "" {
-		mode = "outer_html"
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	out, err := c.Dom(ctx, selector, mode)
 	cancel()
@@ -80,16 +77,15 @@ func newDomAllCmd(root *rootFlags, mode *string) *cobra.Command {
 		Short: "Query all matching elements",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if limit < 0 {
+				return errors.New("--limit must be zero or positive")
+			}
 			c, _, _, err := mustClient()
 			if err != nil {
 				return err
 			}
-			m := *mode
-			if m == "" {
-				m = "outer_html"
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			out, err := c.DomAll(ctx, args[0], m)
+			out, err := c.DomAll(ctx, args[0], *mode)
 			cancel()
 			if err != nil {
 				return err
@@ -100,7 +96,7 @@ func newDomAllCmd(root *rootFlags, mode *string) *cobra.Command {
 			if root.jsonOutput {
 				return printJSON(out)
 			}
-			if m == "text" {
+			if *mode == "text" {
 				for _, v := range out.Values {
 					fmt.Fprintln(os.Stdout, strings.TrimRight(v, "\n"))
 				}
@@ -224,9 +220,6 @@ func newDomWaitCmd(root *rootFlags) *cobra.Command {
 			c, _, _, err := mustClient()
 			if err != nil {
 				return err
-			}
-			if state == "" {
-				state = "visible"
 			}
 			ms := 0
 			if timeout > 0 {
