@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 - 2026-12-22
+
+**Highlights:** Previews now show the latest edit after two quick saves. An empty `--selector` now returns an error instead of capturing the whole viewport.
 
 - Refresh changed pages and assets even when two saves occur within the same second.
 - Reject blank screenshot, browser, session, navigation and DOM targets before accessing the session. Omit `--selector` for a viewport capture.
