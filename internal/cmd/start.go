@@ -76,19 +76,19 @@ func newStartCmd(root *rootFlags) *cobra.Command {
 			}
 			daemonArgs := []string{
 				"daemon",
-				"--state-dir", stateDir,
-				"--dir", cfg.ServeDir,
+				"--state-dir=" + stateDir,
+				"--dir=" + cfg.ServeDir,
 				"--port", fmt.Sprint(cfg.HTTPPort),
 				"--devtools-port", fmt.Sprint(cfg.DevToolsPort),
 				fmt.Sprintf("--app=%t", cfg.App),
 				fmt.Sprintf("--stealth=%t", cfg.Stealth),
-				"--window-size", cfg.WindowSize,
+				"--window-size=" + cfg.WindowSize,
 			}
 			if cfg.Headless {
 				daemonArgs = append(daemonArgs, "--headless")
 			}
 			if cfg.BrowserBin != "" {
-				daemonArgs = append(daemonArgs, "--browser-bin", cfg.BrowserBin)
+				daemonArgs = append(daemonArgs, "--browser-bin="+cfg.BrowserBin)
 			}
 			if cfg.TempDir {
 				daemonArgs = append(daemonArgs, "--temp-dir")

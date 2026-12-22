@@ -113,6 +113,8 @@ Stop the session (in-flight browser commands are canceled so shutdown can comple
 canvas stop
 ```
 
+Omit `--selector` to capture the viewport or `--out` to generate a filename. An explicitly blank value for either flag is an error. The same rule applies to browser paths, directories, DOM selectors, modes, wait states and navigation targets. Use `--out=-capture.png` or prefix an option-like path with `./`. For `dom all`, `--limit 0` returns every match and negative limits are invalid.
+
 ## Routing model
 
 The served directory is mapped directly to URL paths:
@@ -121,7 +123,7 @@ The served directory is mapped directly to URL paths:
 - `/yolo` serves `<dir>/yolo/index.html` (or `index.htm`) if present
 - other paths serve files directly (e.g. `/assets/app.css` -> `<dir>/assets/app.css`)
 
-Directory listings are not enabled.
+Canvas serves local files without browser caching so reloads pick up edits made within the same second. Directory listings are not enabled.
 
 When neither index file exists at the root, Canvas serves its built-in welcome page.
 
@@ -156,6 +158,8 @@ State is stored under the platform config dir:
 You can override this with:
 
 - `CANVAS_STATE_DIR=/path/to/state`
+
+Unset the variable to use the platform default. A blank value stops the command before it reads or changes a session.
 
 Debug logging for the browser controller:
 

@@ -19,8 +19,7 @@ import (
 
 func runCommand(t *testing.T, args ...string) string {
 	t.Helper()
-	cmd := newRootCmd()
-	cmd.SetArgs(args)
+	cmd := newRootCmd(args)
 	var buf bytes.Buffer
 	restore, err := captureStdout(&buf)
 	if err != nil {

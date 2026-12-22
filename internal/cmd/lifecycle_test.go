@@ -32,8 +32,7 @@ func TestStartPassesExplicitBooleanFlags(t *testing.T) {
 		}
 		return nil, intercepted
 	}
-	cmd := newRootCmd()
-	cmd.SetArgs([]string{"start", "--dir", t.TempDir(), "--app=false", "--stealth=false"})
+	cmd := newRootCmd([]string{"start", "--dir", t.TempDir(), "--app=false", "--stealth=false"})
 	if err := cmd.Execute(); !errors.Is(err, intercepted) {
 		t.Fatal(err)
 	}
@@ -62,8 +61,7 @@ func TestFailedStopPreservesSession(t *testing.T) {
 				t.Error("attempted to replace a running daemon")
 				return nil, errors.New("unexpected launch")
 			}
-			cmd := newRootCmd()
-			cmd.SetArgs(args)
+			cmd := newRootCmd(args)
 			if err := cmd.Execute(); err == nil {
 				t.Error("expected stop failure")
 			}
@@ -90,8 +88,7 @@ func TestStopPreservesReplacement(t *testing.T) {
 	if err := state.Save(dir, state.Session{PID: 1, SocketPath: socket, Token: "old"}); err != nil {
 		t.Fatal(err)
 	}
-	cmd := newRootCmd()
-	cmd.SetArgs([]string{"stop"})
+	cmd := newRootCmd([]string{"stop"})
 	if err := cmd.Execute(); err == nil {
 		t.Error("expected session change error")
 	}
